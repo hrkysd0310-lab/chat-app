@@ -8,6 +8,27 @@ abort("The Rails environment is running in production mode!") if Rails.env.produ
 # that will avoid rails generators crashing because migrations haven't been run yet
 # return unless Rails.env.test?
 require 'rspec/rails'
+
+module ChromeResetWorkaround
+  private
+
+  def execute_cdp(cmd, params = {})
+    if cmd == 'Storage.clearDataForOrigin' && params[:origin] == '*'
+      super('Network.clearBrowserCookies')
+      return unless params[:storageTypes]&.include?('local_storage')
+
+      base_url = Capybara.current_session&.server&.base_url
+      super(cmd, params.merge(origin: base_url)) if base_url.present?
+      return
+    end
+    super
+  end
+end
+
+ActiveSupport.on_load(:active_support_test_case) do
+  require 'capybara/selenium/driver_specializations/chrome_driver'
+  Capybara::Selenium::Driver::ChromeDriver.prepend(ChromeResetWorkaround)
+end
 # Add additional requires below this line. Rails is not loaded until this point!
 
 # Requires supporting ruby files with custom matchers and macros, etc, in
@@ -23,7 +44,7 @@ require 'rspec/rails'
 # directory. Alternatively, in the individual `*_spec.rb` files, manually
 # require only the support files necessary.
 #
-# Rails.root.glob('spec/support/**/*.rb').sort_by(&:to_s).each { |f| require f }
+Rails.root.glob('spec/support/**/*.rb').sort_by(&:to_s).each { |f| require f }
 
 # Checks for pending migrations and applies them before tests are run.
 # If you are not using ActiveRecord, you can remove these lines.
@@ -70,4 +91,5 @@ RSpec.configure do |config|
   config.filter_rails_from_backtrace!
   # arbitrary gems may also be filtered via:
   # config.filter_gems_from_backtrace("gem name")
+  config.include SignInSupport
 end
